@@ -309,7 +309,7 @@ function serve(port,opts={}){
       res.end(JSON.stringify(data))
     }
     res.setHeader('Cache-Control','no-store')
-    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
+    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob: data:; connect-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
     if(req.url==='/detect.js')res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'")
     const reqOrigin=req.headers.origin&&allowedOriginSet?.has(req.headers.origin)?req.headers.origin:origin
     const reqUrl=new URL(req.url,reqOrigin)

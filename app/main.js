@@ -1,9 +1,10 @@
 import {t,lang,pack,LANGUAGES} from './i18n.js'
 import {microphone} from './listen.js'
+import {holdMicrophone} from './hold.js'
 import {initChat,ask,activeBrain,brainLabel,cancel,connection,muted,message,isReviewing,currentStep,updateBrainStatus,resetBrainSessions,setSpeakerName,forgetChat} from './chat.js'
 import {createLearners} from './learners.js'
 import {initNews} from './news.js'
-import {unlock,prepare,microphoneOpened,setVoice,setOutputDevice,getOutputInfo} from './mouth.js'
+import {unlock,canPlay,prepare,microphoneOpened,setVoice,setOutputDevice,getOutputInfo} from './mouth.js'
 import {stage} from './stage.js'
 import {labels,valid} from './actions.js'
 import {renderVisual} from './visuals.js'
@@ -434,9 +435,7 @@ async function startLesson(ask){
   if(!learners.ready(ask))return
   clearSaid()
   if(activeVisual)showVisualCard(null)
-  mic.setBargeIn(true)
-  // Opened by this tap, so the learner can simply answer when the character stops talking.
-  mic.start()
+  mic.warm()
   navigator.wakeLock?.request('screen').catch(()=>{})
   if(!inEnglishLesson())await startEnglish()
   interpret(ask,false)
@@ -466,13 +465,12 @@ function drawTalk(){
   const next=m==='opening'?'opening'
     :m==='hearing'?'hearing'
     :outcome==='planning'||outcome==='preparing'||m==='transcribing'?'thinking'
-    :body.state.speaking?'speaking'
-    :m==='listening'?'listening':'idle'
+    :body.state.speaking?'speaking':'idle'
   $('#micButton').style.setProperty('--level',next==='hearing'?$('#levels').value:0)
   if(next===talkState)return
   talkState=next
   document.body.dataset.talk=next
-  $('#micLabel').textContent={opening:'One moment…',hearing:'Release to send',thinking:'Elliot is thinking…',speaking:'Hold to reply',listening:'Hold to talk',idle:'Hold to talk'}[next]
+  $('#micLabel').textContent={opening:'One moment…',hearing:'Release to send',thinking:'Elliot is thinking…',speaking:'Hold to reply',idle:'Hold to talk'}[next]
 }
 // Hold to talk, release to send. A short tap only interrupts the character.
 const SHORT_TAP_MS=300
@@ -487,6 +485,7 @@ function holdTalk(){
     holdTimer=setTimeout(()=>{holdTimer=null;const continued=talkState==='thinking';stop(null,true);mic.press(continued)},SHORT_TAP_MS)
     return
   }
+  replay=null
   if(talkState==='speaking')stop(null,true)
   else if(learn)status.textContent=''
   mic.press()
@@ -498,7 +497,7 @@ function releaseTalk(){
   unlock()
   if(holdTimer){clearTimeout(holdTimer);holdTimer=null;return}
   mic.letGo(short)
-  if(short)status.textContent='Keep the button held while you speak.'
+  if(short&&document.body.dataset.mic!=='opening')status.textContent='Keep the button held while you speak.'
 }
 
 // For a learner who is stuck: Elliot helps with the question he just asked.
@@ -523,6 +522,17 @@ function handleAlert(alert){
   }
 }
 
+// The device would not start the voice without a tap: keep the line, and say it at the next tap.
+let replay=null
+function offerReplay(e){
+  if(!learn||e?.name!=='NotAllowedError')return false
+  const plan={onBell:false,moves:['speak'],line,delivery:'still',mood:currentMood}
+  stop(null,true)
+  replay=plan
+  status.textContent=e.message
+  return true
+}
+
 async function next(){
   document.body.classList.toggle('speaking',body.state.speaking)
   if(index<queue.length){
@@ -535,9 +545,9 @@ async function next(){
       if(!muted()){
         outcome='preparing';showCaption();captionSeconds=0;report();updateDesk()
         document.body.classList.add('speaking')
-        try{sound=await prepare(line,()=>{if(token===version){stop(null,true);status.textContent=learn?'':'Audio interrupted. The full answer is in Chat.';mic.resume()}},undefined,preloadedVoice);preloadedVoice=null}
+        try{sound=await prepare(line,e=>{if(token===version){if(offerReplay(e))return;stop(null,true);status.textContent=learn?'':'Audio interrupted. The full answer is in Chat.';mic.resume()}},undefined,preloadedVoice);preloadedVoice=null}
         catch(e){
-          if(token!==version)return
+          if(token!==version||offerReplay(e))return
           document.body.classList.remove('speaking')
           if(parallel){body.begin(queue[index],null,{mood:currentMood});outcome='acting';display();report();return}
           if(index+1<queue.length){index++;return next()}
@@ -555,6 +565,7 @@ async function next(){
 
 function stop(id=null,keepMic=false){
   if(!keepMic)mic?.end()
+  replay=null
   cancel();document.body.classList.remove('speaking')
   version++;body.cancel();queue=[];index=0;request=id;outcome='stopped'
   status.textContent=learn?'':keepMic?'Go ahead…':'Stopped';report();updateDesk()
@@ -583,6 +594,7 @@ function run(plan,id=null,from='Quick action'){
   if(!valid(plan))return
   cancel();document.body.classList.remove('speaking')
   mic.pause()
+  replay=null
   version++;request=id;source=from;currentMood=plan.mood||'neutral'
   if(plan.onBell){
     body.cancel();queue=[];index=0
@@ -774,15 +786,16 @@ async function init(){
     }
   }
 
-  mic=microphone({
-    manual:learn,
+  mic=learn?holdMicrophone({
+    submit:(text,quiet)=>interpret(text,true,quiet),
+    notice:text=>{status.textContent=text}
+  }):microphone({
     submit:(text,quiet)=>interpret(text,true,quiet),
     draft:saveDraft,
     stop,
     barge:()=>stop(null,true),
     finish:()=>finishVoice(),
-    // In the course the button label covers normal states, so only real problems are shown.
-    notice:text=>{if(!learn||!/^(Mic off|Speak, then|Browser voice input active)/.test(text))status.textContent=/^Allow microphone|^Open this page in Chrome|^Connect a microphone/.test(text)?'Allow the microphone in your browser, then tap the button again.':text},
+    notice:text=>{status.textContent=text},
     ready:()=>!['planning','preparing','acting'].includes(outcome),
     onMeetingLog:appendMeetLog,
     onStreamReady:()=>{
@@ -791,8 +804,18 @@ async function init(){
     }
   })
   enableControls()
-  document.addEventListener('pointerdown',unlock,{once:true})
-  document.addEventListener('keydown',unlock,{once:true})
+  if(learn){
+    // The voice starts with a tap, and a browser may need another one after refusing.
+    for(const type of ['click','keydown'])document.addEventListener(type,e=>{
+      if(!canPlay())unlock()
+      if(!replay||type!=='click'||e.target.closest?.('button,a,input,dialog'))return
+      e.stopPropagation()
+      run(replay,null,'Replay')
+    },true)
+  }else{
+    document.addEventListener('pointerdown',unlock,{once:true})
+    document.addEventListener('keydown',unlock,{once:true})
+  }
 
   if(boot){
     characters=boot.characters||characters
@@ -1290,7 +1313,7 @@ async function init(){
       searching:outcome==='planning'&&stepLower.includes('search'),
       working:outcome==='planning'&&(stepLower.includes('project')||stepLower.includes('command')||stepLower.includes('file')),
       reviewing:isReviewing(),
-      listening:mic.listening,
+      listening:mic.listening||learn&&!homeOpen&&talkState==='idle',
       hearing:mic.hearing,
       alert:failing
     }

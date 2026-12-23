@@ -85,6 +85,49 @@ export async function createMouth(model,profileArg,posesPath){
   }
 }
 
+// In the course, Elliot's voice plays through one ordinary audio player, not the Web Audio engine.
+// On iPhone, a player that has been started once by a tap may be started again by the page at any time,
+// also after the microphone was used; a Web Audio output may not, which left him silent.
+const course=()=>typeof document!=='undefined'&&document.body.classList.contains('learn')
+let player=null, unlocked=false, micOpen=false
+// A moment of silence, to start the player with.
+const SILENCE='data:audio/wav;base64,UklGRkQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YSAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+export const canPlay=()=>unlocked
+
+// The course is a plain player (full loudspeaker quality, audible with the silent switch on),
+// except for the few seconds in which the button is held. Nothing is spoken while the microphone is open.
+function setSession(){
+  const kind=micOpen?'play-and-record':'playback'
+  if(session&&session.type!==kind)try{session.type=kind}catch{}
+}
+export function microphoneOpening(){micOpen=true;player?.pause();setSession()}
+export function microphoneClosed(){micOpen=false;setSession()}
+
+// Browsers only let a page make sound after a tap. This starts the player once, inside that tap; afterwards canPlay() is true.
+function unlockPlayer(){
+  setSession()
+  if(unlocked||typeof Audio==='undefined')return Promise.resolve()
+  if(!player){player=new Audio();player.preload='auto';player.setAttribute('playsinline','')}
+  const mine=player
+  if(!mine.src.startsWith('data:'))mine.src=SILENCE
+  // Every tap tries again: an earlier try may have come too early to count as a tap.
+  const tried=mine.play().then(()=>{unlocked=true;if(mine.src.startsWith('data:'))mine.pause()},()=>{})
+  return Promise.race([tried,pauseFor(900)])
+}
+
+// How long a recording is, from the sizes written in the file itself.
+function wavSeconds(bytes){
+  const view=new DataView(bytes.buffer)
+  let perSecond=0
+  for(let at=12;at+8<=bytes.length;){
+    const name=String.fromCharCode(...bytes.subarray(at,at+4)), size=view.getUint32(at+4,true)
+    if(name==='fmt ')perSecond=view.getUint32(at+16,true)
+    if(name==='data')return perSecond?Math.min(size,bytes.length-at-8)/perSecond:0
+    at+=8+size+size%2
+  }
+  return 0
+}
+
 let audio, masterGain, sinkDest=null, sinkEl=null, sinkMode='default', sinkError='', serverOutputDevice=''
 let currentVoice='Daniel'
 let outputSinkId=''
@@ -209,8 +252,7 @@ async function refreshOutput(){
 }
 
 export async function unlock(){
-  // Keeps Elliot on the loudspeaker beside the microphone, and audible when the phone's silent switch is on.
-  if(session&&document.body.classList.contains('learn')&&session.type!=='play-and-record')try{session.type='play-and-record'}catch{}
+  if(course())return unlockPlayer()
   if(!audio&&typeof AudioContext!=='undefined'){
     const output=createOutput()
     audio=output.context;masterGain=output.gain
@@ -275,9 +317,13 @@ function estimateFallbackCues(text){
 }
 
 export async function decodeClip(encoded,mouthCues){
+  const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0))
+  if(course()){
+    const duration=wavSeconds(bytes)
+    return duration?{blob:new Blob([bytes],{type:'audio/wav'}),duration,mouthCues:mouthCues||[]}:null
+  }
   await unlock()
   if(!audio)return null
-  const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0))
   return {buffer:await audio.decodeAudioData(bytes.buffer),mouthCues:mouthCues||[],encoded}
 }
 
@@ -371,12 +417,80 @@ function createBrowserSpeechPlayer(fullLine,cues,speaker){
   return play
 }
 
+// Speaks a line, part after part, through the course's player.
+function coursePlayer(first,firstText,parts,onError,speaker){
+  const refused=()=>Object.assign(Error('Tap the screen to hear Elliot.'),{name:'NotAllowedError'})
+  if(!first)throw Error('Could not prepare this voice line.')
+  if(!unlocked||!player)throw refused()
+  const play=()=>{
+    const mine=player, controller=new AbortController(), clips=[]
+    let at=-1, url='', waiting=true, ready=false, over=false, stopped=false, clock=-1, moved=0
+    const finish=()=>{over=true;controller.abort();if(url){mine.pause();URL.revokeObjectURL(url);url=''}}
+    function start(){
+      waiting=false;at++
+      if(url)URL.revokeObjectURL(url)
+      url=URL.createObjectURL(clips[at].blob);clock=-1;moved=performance.now()
+      mine.src=url
+      mine.play().catch(e=>{
+        if(over||e?.name==='AbortError')return
+        // The device refused to play: say so and wait for a tap, instead of running on in silence.
+        if(e?.name==='NotAllowedError')unlocked=false
+        finish();onError?.(e?.name==='NotAllowedError'?refused():e)
+      })
+    }
+    function onward(){
+      if(at+1<clips.length)start()
+      else if(ready)finish()
+      else waiting=true
+    }
+    function add(clip,text){clips.push({...clip,text});if(waiting)start()}
+    setSession()
+    add(first,firstText)
+    ;(async()=>{
+      try{
+        for(const part of parts){
+          const next=await synthesize(part,controller.signal,speaker)
+          if(over)return
+          if(next?.blob)add(next,part)
+        }
+      }catch(e){if(!over){finish();onError?.(e)}}
+      ready=true
+      if(waiting&&!over)finish()
+    })()
+    return {
+      cue(){
+        if(over)return null
+        if(waiting)return 'X'
+        const t=mine.currentTime, clip=clips[at], now=performance.now()
+        if(mine.ended||t>clip.duration+.05){onward();return over?null:'X'}
+        // If the phone cuts the sound (a call, a system question), move on instead of waiting for ever.
+        if(t!==clock){clock=t;moved=now}
+        else if(now-moved>3000){finish();return null}
+        else if(mine.paused&&now-moved>400)mine.play().catch(()=>{})
+        return clip.mouthCues.find(c=>c.start<=t&&t<c.end)?.value||'X'
+      },
+      spokenSoFar(){
+        const heard=clips.slice(0,Math.max(0,at)).map(c=>c.text), clip=clips[at]
+        if(clip){
+          const words=clip.text.split(/\s+/), part=over&&!stopped?1:Math.min(1,Math.max(0,clock)/clip.duration)
+          heard.push(words.slice(0,Math.max(1,Math.round(words.length*part))).join(' '))
+        }
+        return heard.join(' ').trim()
+      },
+      wasInterrupted(){return stopped},
+      stop(){if(over)return;stopped=true;finish()}
+    }
+  }
+  play.duration=first.duration
+  return play
+}
+
 export async function prepare(line,onError,speaker=currentVoice,preloaded=null){
   await unlock()
   const parts=splitLine(line)
   const firstText=parts.shift()
   if(!firstText)return null
-  const output=refreshOutput().catch(()=>{})
+  const output=course()?null:refreshOutput().catch(()=>{})
   let first=null
   if(preloaded?.decoded&&preloaded.text&&preloaded.text.trim()===firstText.trim()){
     first=await preloaded.decoded.catch(()=>null)
@@ -386,6 +500,7 @@ export async function prepare(line,onError,speaker=currentVoice,preloaded=null){
     const cues=parts.length?estimateFallbackCues(line):(first.mouthCues||estimateFallbackCues(line))
     return createBrowserSpeechPlayer(line,cues,speaker)
   }
+  if(course())return coursePlayer(first,firstText,parts,onError,speaker)
   await output
   if(!audio||audio.state!=='running'){
     if(typeof window!=='undefined'&&'speechSynthesis' in window&&typeof SpeechSynthesisUtterance==='function'){

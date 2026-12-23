@@ -1,5 +1,9 @@
 // What learners see under “What's new”, newest first. The first version must match package.json.
 export const CHANGELOG=[
+  {version:'1.7.0',date:'2026-12-23',
+    en:['On iPhone, Elliot’s voice now plays after you speak, without another tap, and at full loudspeaker quality.','The microphone is open only while you hold the button. Speak once it says “Release to send”.','Clearer help when the microphone is blocked, busy or interrupted.'],
+    fr:['Sur iPhone, la voix d’Elliot se lance après ta réponse, sans toucher l’écran à nouveau, et avec toute la qualité du haut-parleur.','Le micro est ouvert seulement pendant que tu maintiens le bouton. Parle dès que tu vois « Relâche pour envoyer ».','Une aide plus claire quand le micro est bloqué, occupé ou interrompu.'],
+    es:['En iPhone, la voz de Elliot suena después de tu respuesta, sin volver a tocar la pantalla y con toda la calidad del altavoz.','El micrófono solo está abierto mientras mantienes el botón. Habla cuando veas «Suelta para enviar».','Una ayuda más clara cuando el micrófono está bloqueado, ocupado o interrumpido.']},
   {version:'1.6.7',date:'2026-12-22',
     en:['The version and the meebits.studio link show on the home screen only.'],
     fr:['La version et le lien meebits.studio s’affichent seulement sur l’accueil.'],

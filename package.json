@@ -1,6 +1,6 @@
 {
   "name": "elliot-english-teacher",
-  "version": "1.6.7",
+  "version": "1.7.0",
   "description": "Learn a language by talking with Elliot, a teacher played by a 3D Meebit. Built on MeebCo's Walter.",
   "type": "module",
   "license": "MIT",
