@@ -1,5 +1,9 @@
 // What learners see under “What's new”, newest first. The first version must match package.json.
 export const CHANGELOG=[
+  {version:'1.7.1',date:'2026-12-23',
+    en:['Your first word is no longer cut: the microphone gets ready as soon as Elliot stops speaking. Nothing is sent until you hold the button.'],
+    fr:['Ton premier mot n’est plus coupé : le micro se prépare dès qu’Elliot a fini de parler. Rien n’est envoyé tant que tu ne maintiens pas le bouton.'],
+    es:['Ya no se corta tu primera palabra: el micrófono se prepara en cuanto Elliot termina de hablar. No se envía nada hasta que mantienes el botón.']},
   {version:'1.7.0',date:'2026-12-23',
     en:['On iPhone, Elliot’s voice now plays after you speak, without another tap, and at full loudspeaker quality.','The microphone is open only while you hold the button. Speak once it says “Release to send”.','Clearer help when the microphone is blocked, busy or interrupted.'],
     fr:['Sur iPhone, la voix d’Elliot se lance après ta réponse, sans toucher l’écran à nouveau, et avec toute la qualité du haut-parleur.','Le micro est ouvert seulement pendant que tu maintiens le bouton. Parle dès que tu vois « Relâche pour envoyer ».','Une aide plus claire quand le micro est bloqué, occupé ou interrompu.'],

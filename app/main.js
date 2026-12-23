@@ -788,7 +788,8 @@ async function init(){
 
   mic=learn?holdMicrophone({
     submit:(text,quiet)=>interpret(text,true,quiet),
-    notice:text=>{status.textContent=text}
+    notice:text=>{status.textContent=text},
+    wanted:()=>!homeOpen
   }):microphone({
     submit:(text,quiet)=>interpret(text,true,quiet),
     draft:saveDraft,

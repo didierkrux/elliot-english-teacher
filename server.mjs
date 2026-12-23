@@ -63,7 +63,8 @@ async function sendFile(req,res,filePath,fill=null){
   const packed=file.packed&&/\bgzip\b/.test(req.headers['accept-encoding']||'')
   const etag=`W/"${file.etag}"`
   // “private” keeps Cloudflare from holding files and telling browsers to reuse them for hours.
-  res.setHeader('Cache-Control','private, no-cache');res.setHeader('ETag',etag);res.setHeader('Vary','Accept-Encoding')
+  // The microphone loads capture.js each time it opens, so that one must not wait for the network.
+  res.setHeader('Cache-Control',req.url==='/capture.js'?'private, max-age=3600':'private, no-cache');res.setHeader('ETag',etag);res.setHeader('Vary','Accept-Encoding')
   if(String(req.headers['if-none-match']||'').includes(etag.slice(2))){res.writeHead(304);return res.end()}
   res.writeHead(200,{'Content-Type':mime[extname(filePath)],...(packed?{'Content-Encoding':'gzip'}:{})})
   res.end(packed?file.packed:file.raw)
