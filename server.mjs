@@ -1,6 +1,6 @@
 import {transcribe,isServerSttAvailable} from './listen.mjs'
 import {createBridge} from './bridge.mjs'
-import {voice,voiceLanguage,listVoices,warmupVoice,shutdownVoice,isServerTtsAvailable,estimateCues,playToDevice,stopDevicePlayback,isPlayDeviceAvailable,voiceStatus} from './speech.mjs'
+import {voice,listVoices,warmupVoice,shutdownVoice,isServerTtsAvailable,estimateCues,playToDevice,stopDevicePlayback,isPlayDeviceAvailable,voiceStatus} from './speech.mjs'
 import {inspectMeetEnv,dialGoogleMeet,oneClickJoinMeeting} from './meet.mjs'
 import {MemoryStore} from './memory.mjs'
 import {WatcherManager} from './watchers.mjs'
@@ -182,10 +182,8 @@ const SIMPLE_MOVES=new Map([
 
 // The only state a phone may set. Everything else could steer the AI or skip what the Mac keeps track of.
 const REMOTE_STATE=['blue','red','x','facing','onBell','lastEvent','voice','muted','voiceConversation','previous','interrupted','interruptedAt']
-async function remoteState(given){
+function remoteState(given){
   const state=Object.fromEntries(REMOTE_STATE.filter(k=>given?.[k]!==undefined).map(k=>[k,given[k]]))
-  // An English voice would drop the lesson rules.
-  if(!await voiceLanguage(state.voice))state.voice='Français'
   return {...state,remote:true,disableTools:true}
 }
 
@@ -541,7 +539,7 @@ function serve(port,opts={}){
         if(pathname==='/brain/turn'){
           data.interactive=false
           delete data.dryRun
-          data.state=await remoteState(data.state)
+          data.state=remoteState(data.state)
         }
       }
       if(path.startsWith('/codex/')||path.startsWith('/brain/'))return await activeBridge.route(path,data,req,res,send,reqOrigin)
