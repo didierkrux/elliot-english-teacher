@@ -11,8 +11,8 @@ import {CHANGELOG,VERSION} from '../app/changelog.js'
 import {accessFromEnv,createAccess,remoteAllowed} from '../access.mjs'
 
 const origin='https://lessons.example', code='correct-horse', HOUR=3600_000
-async function start(t,{access={origin,code},...learners}={}){
-  const stateDir=await mkdtemp(joinPath(tmpdir(),'access-'))
+async function start(t,{access={origin,code},stateDir,...learners}={}){
+  stateDir??=await mkdtemp(joinPath(tmpdir(),'access-'))
   const srv=createServer({port:0,stateDir,access,learners})
   await new Promise(r=>srv.server.once('listening',r))
   const {port}=srv.server.address()
@@ -220,4 +220,73 @@ test('hosted access needs https and a long enough code',async t=>{
   assert.equal(remoteAllowed('POST','/watch'),false)
   const {call}=await start(t,{access:null})
   assert.equal((await call('GET','/')).status,403)
+})
+
+test('a malformed address is refused without stopping the server',async t=>{
+  const {call}=await start(t)
+  assert.equal((await call('GET','//[',{remote:false})).status,400)
+  assert.equal((await call('GET','//[')).status,400)
+  assert.equal((await call('GET','/version')).status,200)
+})
+
+test('a phone cannot add instructions, skip progress or see the computer’s projects',async t=>{
+  const asked=[], real=globalThis.fetch, saved={...process.env}
+  t.after(()=>{globalThis.fetch=real;for(const k of ['ANTHROPIC_API_KEY','CLAUDE_TRANSPORT','ELLIOT_VOICE'])saved[k]===undefined?delete process.env[k]:process.env[k]=saved[k]})
+  Object.assign(process.env,{ANTHROPIC_API_KEY:'test-key',CLAUDE_TRANSPORT:'api',ELLIOT_VOICE:'off'})
+  globalThis.fetch=async(url,init)=>{
+    asked.push(JSON.parse(init.body))
+    return new Response(JSON.stringify({content:[{type:'text',text:'{"line":"ok","moves":["speak"]}'}]}),{headers:{'content-type':'application/json'}})
+  }
+  const {call,join}=await start(t)
+  const me=await join('Marie')
+  const post=(path,body)=>call('POST',path,{body:JSON.stringify(body),headers:{...as(me).headers,'x-meebit':'stage'}})
+  const open=await post('/brain/open',{page:'p'})
+  assert.equal(open.json.project,undefined)
+  // Stopping the course or picking an English voice must not bring the owner's workspace back.
+  await post('/tutor',{active:false})
+  const turn=await post('/brain/turn',{session:open.json.session,input:'hello',dryRun:true,
+    state:{voice:'Daniel',muted:true,voiceConversation:true,directive:'INJECTED',handoff:[{who:'You',text:'PLANTED'}],monitorSummary:'PLANTED',meetingMode:true}})
+  assert.match(turn.text,/"reply"/)
+  const sent=JSON.stringify(asked)
+  assert.doesNotMatch(sent,/INJECTED|PLANTED|Active workspace project|LIVE GROUP CALL/)
+  assert.ok(!sent.includes(JSON.stringify(process.cwd()).slice(1,-1)))
+  assert.match(sent,/\\"project\\":\\"workspace\\"/)
+  const board=(await call('GET','/learners')).json.learners
+  assert.equal(board[0].turns,1)
+})
+
+test('changing the access code closes the places it opened',async t=>{
+  const stateDir=await mkdtemp(joinPath(tmpdir(),'elliot-rotate-'))
+  t.after(()=>rm(stateDir,{recursive:true,force:true}))
+  const first=await start(t,{stateDir})
+  const me=await first.join('Marie')
+  const talk=(server,path='/brain/open')=>server.call('POST',path,{body:'{}',headers:{...as(me).headers,'x-meebit':'stage'}})
+  const same=await start(t,{stateDir})
+  assert.equal((await same.call('GET','/bootstrap',as(me))).json.learner.access,'code')
+
+  const next='another-code-456'
+  const changed=await start(t,{stateDir,access:{origin,code:next}})
+  assert.equal((await changed.call('GET','/bootstrap',as(me))).json.learner.access,null)
+  for(const path of ['/brain/open','/brain/turn']){
+    const refused=await talk(changed,path)
+    assert.equal(refused.status,401)
+    assert.equal(refused.json.needAccess,true)
+  }
+  const old=await changed.join('Marie',{code,...as(me)})
+  assert.equal(old.status,403)
+  const again=await changed.join('Marie',{code:next,headers:{...as(me).headers,'cf-connecting-ip':'1.1.1.1'}})
+  assert.equal(again.json.learner.access,'code')
+  assert.notEqual((await talk(changed)).status,401)
+})
+
+test('places saved without a code record are tied to the code at the first start',async t=>{
+  const dir=await mkdtemp(joinPath(tmpdir(),'learners-'))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  const id='00000001-0000-4000-8000-000000000000', secret='s'.repeat(32)
+  await writeFile(joinPath(dir,'learners.json'),JSON.stringify({learners:[{id,secret,code:'ABCDEFG2',name:'Ana',access:'code',joinedAt:1,seenAt:Date.now(),turns:0,days:0,lastDay:''}]}))
+  const who={headers:{cookie:`elliot_learner=${id}.${secret}`}}
+  await start(t,{dir})
+  for(let i=0;i<100&&!(await readFile(joinPath(dir,'learners.json'),'utf8')).includes('"stamp"');i++)await new Promise(r=>setTimeout(r,10))
+  const changed=await start(t,{dir,access:{origin,code:'another-code-456'}})
+  assert.equal((await changed.call('GET','/bootstrap',who)).json.learner.access,null)
 })
