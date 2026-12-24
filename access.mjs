@@ -38,6 +38,8 @@ export function createAccess({origin,code,now=Date.now}){
   const key=randomBytes(32)
   const mac=text=>createHmac('sha256',key).update(text).digest()
   const expected=mac(secret)
+  // Saved with each place opened by the code, so that changing the code closes it.
+  const stamp=createHmac('sha256',secret).update('elliot-access').digest('base64url')
   let failures=[]
   const visitor=req=>String(req.headers['cf-connecting-ip']||req.headers['x-forwarded-for']||req.socket.remoteAddress||'').split(',')[0].trim()
 
@@ -66,7 +68,7 @@ export function createAccess({origin,code,now=Date.now}){
     }
     return false
   }
-  return {origin:publicOrigin,guard,attempt,isPassword:given=>timingSafeEqual(mac(String(given)),expected)}
+  return {origin:publicOrigin,stamp,guard,attempt,isPassword:given=>timingSafeEqual(mac(String(given)),expected)}
 }
 
 export function accessFromEnv(env=process.env){

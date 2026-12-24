@@ -79,6 +79,10 @@ export class Learners {
         if(Array.isArray(raw.learners))this.list=raw.learners.filter(l=>l&&cleanName(l.name)&&/^[0-9a-f-]{36}$/.test(l.id)&&l.secret&&l.code)
         // Before access codes were required, only extra places had used the password.
         for(const l of this.list){if(l.extra)l.access='code';delete l.extra}
+        // Places saved before this was recorded belong to the code in use now.
+        const untied=this.stamp?this.list.filter(l=>l.access==='code'&&!l.stamp):[]
+        for(const l of untied)l.stamp=this.stamp
+        if(untied.length)await this.save().catch(()=>{})
       }catch(e){
         if(e.code!=='ENOENT')await rename(this.file,`${this.file}.corrupt.${Date.now()}`).catch(()=>{})
       }
@@ -115,7 +119,8 @@ export class Learners {
     return !!found
   }
   scoped(l){
-    return {id:l.id,name:l.name,code:l.code,access:l.access||null,memory:this.memory(l.id),recordTurn:async()=>{
+    const stale=l.access==='code'&&this.stamp&&l.stamp!==this.stamp
+    return {id:l.id,name:l.name,code:l.code,access:stale?null:l.access||null,memory:this.memory(l.id),recordTurn:async()=>{
       if(!this.list.includes(l))return
       l.turns++
       const day=today(this.now())
@@ -168,7 +173,7 @@ export class Learners {
     if(!given.access)return given
     // Someone may have taken the name while the key was being checked. Nothing is awaited from here to the push.
     if(this.list.some(l=>fold(l.name)===fold(name)))return busy
-    const l={id:randomUUID(),secret:randomBytes(24).toString('base64url'),code:newCode(),name,access:given.access,joinedAt:this.now(),seenAt:this.now(),turns:0,days:0,lastDay:''}
+    const l={id:randomUUID(),secret:randomBytes(24).toString('base64url'),code:newCode(),name,access:given.access,stamp:this.stamp,joinedAt:this.now(),seenAt:this.now(),turns:0,days:0,lastDay:''}
     this.list.push(l)
     await this.save()
     const learner=this.scoped(l)
@@ -181,6 +186,7 @@ export class Learners {
     const l=this.list.find(x=>x.id===learner.id)
     if(!given.access||!l)return given.access?{status:404,error:'Learner not found'}:given
     l.access=given.access
+    l.stamp=this.stamp
     await this.save()
     return {status:200,learner:this.scoped(l)}
   }

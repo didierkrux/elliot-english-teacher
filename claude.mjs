@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto'
 import {access} from 'node:fs/promises'
 import {constants} from 'node:fs'
 import {delimiter,join} from 'node:path'
-import {homedir} from 'node:os'
+import {homedir,tmpdir} from 'node:os'
 import {valid} from './app/actions.js'
 import {DEFAULT_MEEBIT_ID} from './meebits.mjs'
 import {learnerScope} from './learners.mjs'
@@ -448,8 +448,10 @@ export class ClaudeBrain {
       thread.model=cfg.transport==='cli'?(cfg.cliModel||'Claude Code CLI'):cfg.model
 
       const fallbackId=DEFAULT_MEEBIT_ID
-      const ctx=this.getContext?await this.getContext():{character:{id:fallbackId,name:`Meebit #${fallbackId}`,appearance:'a human Meebit'},memories:[],watchers:[],project:{name:'workspace',path:process.cwd()},projects:[]}
-      const cwd=ctx.project?.path||process.cwd()
+      const full=this.getContext?await this.getContext():{character:{id:fallbackId,name:`Meebit #${fallbackId}`,appearance:'a human Meebit'},memories:[],watchers:[],project:{name:'workspace',path:process.cwd()},projects:[]}
+      // Someone on a phone must learn nothing about what is on the owner's computer.
+      const ctx=state.remote?{...full,project:null,projects:[],watchers:[]}:full
+      const cwd=state.remote?tmpdir():ctx.project?.path||process.cwd()
       const charName=ctx.character?.name||`Meebit #${ctx.character?.id||fallbackId}`
       // A profile with its own instructions keeps full control of them.
       const stable=this.profile.buildInstructions===buildInstructions
