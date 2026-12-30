@@ -205,7 +205,7 @@ To use it away from your desk, this Mac stays the server and a [Cloudflare Tunne
 
 ### Learners
 
-- **Access code:** learners who enter it talk on your Claude account. There is no limit on how many.
+- **Access code:** learners who enter it talk on your Claude account. There is no limit on how many. Change `ACCESS_CODE` and restart to close that access; they keep their progress and enter the new code. Places opened before this was added are tied to the code in use at the first start, so start once before changing it.
 - **Own API key:** anyone else can enter their own Claude API key, and Anthropic bills them. The key stays in their browser. Your Mac passes it on and never saves or logs it.
 - **Demo:** without either, visitors can look around but not talk.
 - **How long things last:** each browser keeps its own conversation until its data is cleared (Safari may clear it after 7 days without a visit, unless the app is on the Home Screen). Level and remembered facts are kept on the Mac and deleted after 90 days without a visit.

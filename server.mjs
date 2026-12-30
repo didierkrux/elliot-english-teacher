@@ -180,6 +180,13 @@ const SIMPLE_MOVES=new Map([
   ['turn off the beacon','redOff'],['beacon off','redOff'],['turn off the red lamp','redOff'],['red lamp off','redOff']
 ])
 
+// The only state a phone may set. Everything else could steer the AI or skip what the Mac keeps track of.
+const REMOTE_STATE=['blue','red','x','facing','onBell','lastEvent','voice','muted','voiceConversation','previous','interrupted','interruptedAt']
+function remoteState(given){
+  const state=Object.fromEntries(REMOTE_STATE.filter(k=>given?.[k]!==undefined).map(k=>[k,given[k]]))
+  return {...state,remote:true,disableTools:true}
+}
+
 function matchPureJsMoves(action){
   const direct=action.toLowerCase().replace(/[?!.]+$/,'').trim()
   if(SIMPLE_MOVES.has(direct))return [SIMPLE_MOVES.get(direct)]
@@ -283,6 +290,9 @@ function serve(port,opts={}){
   const bindHost=typeof opts.host==='string'&&opts.host.trim()?opts.host.trim():'127.0.0.1'
   const lock=opts.access||null
   const learners=opts.learners||new Learners()
+  learners.stamp=lock?.stamp
+  // Read now, so places are tied to this code even if nobody visits before it changes.
+  if(lock)learners.load()
   let boundPort=port
   let host=bindHost+':'+boundPort, origin='http://'+host
   const extraOrigins=Array.isArray(opts.allowedOrigins)&&opts.allowedOrigins.length?opts.allowedOrigins:null
@@ -313,7 +323,8 @@ function serve(port,opts={}){
     res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob: data:; connect-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
     if(req.url==='/detect.js')res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'")
     const reqOrigin=req.headers.origin&&allowedOriginSet?.has(req.headers.origin)?req.headers.origin:origin
-    const reqUrl=new URL(req.url,reqOrigin)
+    let reqUrl
+    try{reqUrl=new URL(req.url,reqOrigin)}catch{return send(400,{})}
     const pathname=reqUrl.pathname
     const navigation=req.method==='GET' && pathname==='/' &&
       req.headers['sec-fetch-mode']==='navigate' && req.headers['sec-fetch-dest']==='document'
@@ -524,10 +535,11 @@ function serve(port,opts={}){
       if(remote){
         if(pathname==='/state'||pathname==='/webcam/sync')return send(200,{})
         // From a phone, the AI can only talk: no files, no commands, no approvals.
-        if(pathname==='/brain/open')data.brain='claude'
+        if(pathname==='/brain/open'){data.brain='claude';data.remote=true}
         if(pathname==='/brain/turn'){
           data.interactive=false
-          data.state={...(data.state&&typeof data.state==='object'?data.state:{}),disableTools:true}
+          delete data.dryRun
+          data.state=remoteState(data.state)
         }
       }
       if(path.startsWith('/codex/')||path.startsWith('/brain/'))return await activeBridge.route(path,data,req,res,send,reqOrigin)

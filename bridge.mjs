@@ -559,7 +559,7 @@ export function createBridge({memory,watchers,getCharacter,getProjectContext,onP
         previous.last=Date.now()
         previous.page=data.page
         const {model,webSearch,efforts,effort,transport,projectName}=previous.thread
-        return send(200,{session:data.resume,brain:previous.brain,resumed:true,model,webSearch,efforts,effort,transport,project:projectName})
+        return send(200,{session:data.resume,brain:previous.brain,resumed:true,model,webSearch,efforts,effort,transport,project:data.remote?undefined:projectName})
       }
       if(session?.origin===origin)expire(data.session)
       if(sessions.size>=30){
@@ -575,7 +575,7 @@ export function createBridge({memory,watchers,getCharacter,getProjectContext,onP
         const id=randomUUID()
         sessions.set(id,{brain:requestedBrain,thread,origin,page:data.page,last:Date.now()})
         const {model,webSearch,efforts,effort,transport,projectName}=thread
-        return send(200,{session:id,brain:requestedBrain,model,webSearch,efforts,effort,transport,project:projectName})
+        return send(200,{session:id,brain:requestedBrain,model,webSearch,efforts,effort,transport,project:data.remote?undefined:projectName})
       }catch(e){return send(503,{error:e.message})}
     }
 
