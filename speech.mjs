@@ -1,5 +1,5 @@
 import {access,mkdtemp,rm,readFile,writeFile} from 'node:fs/promises'
-import {accessSync,constants} from 'node:fs'
+import {accessSync,constants,existsSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join,resolve as resolvePath} from 'node:path'
 import {execFile,spawn} from 'node:child_process'
@@ -85,10 +85,13 @@ export function pcm16ToWav(pcmBuffer,sampleRate=22050,channels=1){
   return Buffer.concat([header,pcmBuffer])
 }
 
-// Elliot's natural voice: one neural voice for every language he speaks, run on this computer (voice/install.sh).
+// Elliot's natural voices, run on this computer (voice/install.sh): Paul first, then Supertonic if Paul is missing or fails. Each speaks every language of the lessons.
+// Both use the same Python; Paul's libraries and models sit in their own folder, so either can be installed or removed alone.
 const naturalDir=resolvePath(process.env.ELLIOT_VOICE_DIR||fileURLToPath(new URL('./work/voice',import.meta.url)))
 const naturalPython=join(naturalDir,'venv/bin/python')
-const naturalWorker=fileURLToPath(new URL('./voice/worker.py',import.meta.url))
+const paulDir=join(naturalDir,'paul')
+// ELLIOT_VOICE can be off, or the name of a Supertonic voice (M1, F2…) to use instead of Paul.
+const wantsPaul=()=>/^(?:paul)?$/i.test(process.env.ELLIOT_VOICE||'')
 export const isNaturalVoiceAvailable=()=>isExecutableSync(naturalPython)&&process.env.ELLIOT_VOICE!=='off'
 
 // “Quoted” phrases in a French or Spanish line are English.
@@ -98,15 +101,18 @@ export function speechParts(line,language=fr){
 }
 
 class NaturalSpeaker {
-  constructor(){this.proc=null;this.ready=null;this.pending=new Map();this.retryAt=0}
+  constructor(worker,env,installed){
+    this.worker=fileURLToPath(new URL(worker,import.meta.url));this.env=env;this.installed=installed
+    this.proc=null;this.ready=null;this.pending=new Map();this.retryAt=0
+  }
 
   ensure(){
     if(this.ready)return this.ready
-    if(!isNaturalVoiceAvailable()||Date.now()<this.retryAt)return Promise.resolve(false)
-    const proc=spawn(naturalPython,[naturalWorker],{stdio:['pipe','pipe','ignore'],env:{...process.env,SUPERTONIC_CACHE_DIR:join(naturalDir,'model')}})
+    if(!isNaturalVoiceAvailable()||!this.installed()||Date.now()<this.retryAt)return Promise.resolve(false)
+    const proc=spawn(naturalPython,[this.worker],{stdio:['pipe','pipe','ignore'],env:{...process.env,...this.env()}})
     this.proc=proc
     this.ready=new Promise(resolve=>{
-      const timer=setTimeout(()=>this.reset(proc),20000)
+      const timer=setTimeout(()=>this.reset(proc),40000)
       const settle=ok=>{clearTimeout(timer);resolve(ok)}
       createInterface({input:proc.stdout}).on('line',line=>{
         let msg
@@ -147,7 +153,10 @@ class NaturalSpeaker {
     })
   }
 }
-const naturalSpeaker=new NaturalSpeaker()
+const naturalSpeakers=[
+  ['paul',new NaturalSpeaker('./voice/paul.py',()=>({PYTHONPATH:join(paulDir,'lib'),HF_HOME:join(paulDir,'model'),PYTHONDONTWRITEBYTECODE:'1'}),()=>wantsPaul()&&existsSync(join(paulDir,'lib/pocket_tts')))],
+  ['supertonic',new NaturalSpeaker('./voice/worker.py',()=>({SUPERTONIC_CACHE_DIR:join(naturalDir,'model'),ELLIOT_VOICE:wantsPaul()?'':process.env.ELLIOT_VOICE}),()=>existsSync(join(naturalDir,'model')))]
+]
 
 // Persistent warm Swift AVSpeechSynthesizer worker (~35ms per line vs ~500-850ms for /usr/bin/say)
 class FastSpeaker {
@@ -240,9 +249,9 @@ function heard(engine,pcm,since){
 }
 export function warmupVoice(){
   if(process.platform==='darwin')voice('Bonjour !','Français').catch(()=>{})
-  else if(isNaturalVoiceAvailable())naturalSpeaker.ensure()
+  else if(isNaturalVoiceAvailable())voice('Bonjour !','Français').catch(()=>{})
 }
-export function shutdownVoice(){naturalSpeaker.reset();fastSpeaker.close();stopDevicePlayback()}
+export function shutdownVoice(){for(const [,speaker] of naturalSpeakers)speaker.reset();fastSpeaker.close();stopDevicePlayback()}
 
 // Optional warm macOS CoreAudio output daemon for routing TTS to virtual audio devices (e.g. BlackHole 16ch)
 let warmPlayer=null
@@ -453,11 +462,11 @@ export async function voice(line,speaker='Daniel',{lipSync='fast'}={}){
   // Some models write straight quotes instead of curly ones.
   const quoted=cleanLine.replace(/"([^"]+)"/g,'“$1”')
   const auto=LANGUAGES.find(l=>l.voice===speaker), since=Date.now()
-  if(auto){
+  if(auto)for(const [engine,natural] of naturalSpeakers){
     try{
-      const spoken=await naturalSpeaker.speak(speechParts(quoted,auto))
-      // A silent clip counts as a failure, so the voices built into macOS take over.
-      if(spoken?.pcm.length&&heard('natural',spoken.pcm,since)){
+      const spoken=await natural.speak(speechParts(quoted,auto))
+      // A silent clip counts as a failure, so the next voice takes over, down to those built into macOS.
+      if(spoken?.pcm.length&&heard(engine,spoken.pcm,since)){
         const wav=pcm16ToWav(spoken.pcm,spoken.sampleRate,1), mouthCues=fastMouthCues(wav)
         return {audio:wav.toString('base64'),mouthCues,cues:mouthCues,voice:speaker}
       }

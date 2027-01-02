@@ -1,5 +1,6 @@
 #!/bin/sh
-# Installs Elliot's natural voice (Supertonic 3, runs on this computer) into work/voice. About 600 MB, no account needed.
+# Installs Elliot's natural voices, which run on this computer, into work/voice: Paul (Pocket TTS) and, as a backup, Supertonic 3.
+# About 2.5 GB, no account needed.
 set -eu
 cd "$(dirname "$0")/.."
 DIR="${ELLIOT_VOICE_DIR:-$PWD/work/voice}"
@@ -12,4 +13,7 @@ mkdir -p "$DIR"
 "$PY" -m venv "$DIR/venv"
 "$DIR/venv/bin/pip" install --quiet --disable-pip-version-check supertonic==1.3.1
 SUPERTONIC_CACHE_DIR="$DIR/model" "$DIR/venv/bin/python" voice/worker.py --download
+# Paul's libraries stay in their own folder: Supertonic's are left exactly as they are. Newer tokenizers do not work with Pocket TTS.
+"$DIR/venv/bin/pip" install --quiet --disable-pip-version-check --upgrade --target "$DIR/paul/lib" pocket-tts==4.0.1 "tokenizers<0.23"
+PYTHONPATH="$DIR/paul/lib" HF_HOME="$DIR/paul/model" "$DIR/venv/bin/python" voice/paul.py --download
 echo "Natural voice ready. Restart Elliot to use it."

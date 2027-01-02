@@ -1,5 +1,9 @@
 // What learners see under “What's new”, newest first. The first version must match package.json.
 export const CHANGELOG=[
+  {version:'1.7.2',date:'2027-01-02',
+    en:['Elliot has a new voice. It uses a model made for each language: French, Spanish and English.'],
+    fr:['Elliot a une nouvelle voix. Elle utilise un modèle fait pour chaque langue : français, espagnol et anglais.'],
+    es:['Elliot tiene una voz nueva. Usa un modelo hecho para cada idioma: español, francés e inglés.']},
   {version:'1.7.1',date:'2026-12-23',
     en:['Your first word is no longer cut: the microphone gets ready as soon as Elliot stops speaking. Nothing is sent until you hold the button.'],
     fr:['Ton premier mot n’est plus coupé : le micro se prépare dès qu’Elliot a fini de parler. Rien n’est envoyé tant que tu ne maintiens pas le bouton.'],

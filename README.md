@@ -229,13 +229,15 @@ To add an explanation language:
 
 ### A Natural Voice
 
-By default Elliot uses the voices built into macOS. For a much more natural voice that speaks every language of the course, run this once and restart (needs Python 3.10+ and about 600 MB in `work/voice`):
+By default Elliot uses the voices built into macOS. For a much more natural voice that speaks every language of the course, run this once and restart (needs Python 3.10+ and about 2.5 GB in `work/voice`):
 
 ```bash
 npm run build:voice
 ```
 
-It uses [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) (code MIT, model OpenRAIL-M, whose terms require saying that the speech is machine generated). It runs entirely on your Mac. Optional settings in `.env.local`: `ELLIOT_VOICE` (`M1` to `M5`, `F1` to `F5`, or `off`; default `M2`) and `ELLIOT_VOICE_STEPS` (default `8`; lower is faster, higher is finer).
+Elliot speaks with Paul, from Kyutai's [Pocket TTS](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning) (models CC BY 4.0; the voice comes from speaker p259 of the [VCTK corpus](https://datashare.ed.ac.uk/handle/10283/3443), CC BY 4.0). It needs about 1.7 GB of memory. If Paul is missing or fails, [Supertonic 3](https://huggingface.co/Supertone/supertonic-3) takes over (code MIT, model OpenRAIL-M, whose terms require saying that the speech is machine generated), then the macOS voices. Everything runs on your Mac.
+
+Optional settings in `.env.local`: `ELLIOT_VOICE` (default `paul`; `M1` to `M5` or `F1` to `F5` for a Supertonic voice; `off` for the macOS voices) and `ELLIOT_VOICE_STEPS` (Supertonic only, default `8`; lower is faster, higher is finer).
 
 **Good to know**
 - The Mac must stay awake and online. `caffeinate -s npm start` prevents sleep while it is plugged in.

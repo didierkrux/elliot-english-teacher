@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {chmod,mkdir,mkdtemp,readdir,readFile,rm,symlink,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {extname,join,relative} from 'node:path'
+import {execFileSync} from 'node:child_process'
 import {valid,splitSpeech} from '../app/actions.js'
 import {endpoint} from '../app/endpoint.js'
 import {parseTranscript} from '../app/history.js'
@@ -1058,6 +1059,24 @@ test('the natural voice reads quoted phrases as English and the rest as French',
   assert.deepEqual(speechParts('…'),[])
   assert.deepEqual(speechParts('La faim se dit : “I am hungry.”'),[{lang:'fr',text:'La fin se dit :'},{lang:'en',text:'I am hungry.'}])
   assert.deepEqual(speechParts('Moi c’est Elliot, avec ton burger. “I am Elliot, a burger?”'),[{lang:'fr',text:'Moi c’est Eliotte, avec ton beurgueur.'},{lang:'en',text:'I am Elliot, a burger?'}])
+})
+
+test('Paul speaks first, and the other natural voice takes over when he fails',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'meeb-voices-'))
+  await mkdir(join(dir,'venv/bin'),{recursive:true});await mkdir(join(dir,'paul/lib/pocket_tts'),{recursive:true});await mkdir(join(dir,'model'))
+  // Stands in for Python: answers every line with a short tone, unless it is Paul and he is broken.
+  await writeFile(join(dir,'venv/bin/python'),`#!${process.execPath}
+if(process.argv[2].endsWith('paul.py')&&process.env.PAUL_BROKEN)process.exit(1)
+console.log(JSON.stringify({ready:true}))
+require('readline').createInterface({input:process.stdin}).on('line',l=>console.log(JSON.stringify({id:JSON.parse(l).id,sampleRate:24000,pcmBase64:Buffer.from(new Int16Array(2400).fill(9000).buffer).toString('base64')})))
+`,{mode:0o755})
+  const script=`const s=await import(${JSON.stringify(new URL('../speech.mjs',import.meta.url).href)});await s.voice('Bonjour !','Français');console.log(s.voiceStatus().engine);s.shutdownVoice();process.exit()`
+  const engine=env=>execFileSync(process.execPath,['--input-type=module','-e',script],{env:{...process.env,ELLIOT_VOICE_DIR:dir,ELLIOT_VOICE:'',...env}}).toString().trim()
+  try{
+    assert.equal(engine({}),'paul')
+    assert.equal(engine({PAUL_BROKEN:'1'}),'supertonic')
+    assert.equal(engine({ELLIOT_VOICE:'M2'}),'supertonic')
+  }finally{await rm(dir,{recursive:true,force:true})}
 })
 
 test('Claude lessons keep instructions identical, send only spoken words back, and stay out of the owner\'s setup',async()=>{
